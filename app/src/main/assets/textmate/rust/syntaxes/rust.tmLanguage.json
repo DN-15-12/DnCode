@@ -1,0 +1,90 @@
+{
+  "name": "Rust",
+  "scopeName": "source.rust",
+  "fileTypes": ["rs"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#attributes" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#lifetimes" },
+    { "include": "#keywords" },
+    { "include": "#macros" },
+    { "include": "#functions" },
+    { "include": "#types" },
+    { "include": "#constants" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.rust", "match": "//[/!](?!/).*$" },
+        { "name": "comment.line.double-slash.rust", "match": "//.*$" },
+        { "include": "#block-comment" }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.rust",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [{ "include": "#block-comment" }]
+    },
+    "attributes": {
+      "name": "meta.attribute.rust",
+      "begin": "#!?\\[",
+      "beginCaptures": { "0": { "name": "punctuation.definition.attribute.rust" } },
+      "end": "\\]",
+      "endCaptures": { "0": { "name": "punctuation.definition.attribute.rust" } },
+      "patterns": [
+        { "include": "#strings" },
+        { "include": "#bracketed" },
+        { "name": "entity.other.attribute-name.rust", "match": "[A-Za-z_]\\w*" }
+      ]
+    },
+    "bracketed": {
+      "begin": "\\[",
+      "end": "\\]",
+      "patterns": [{ "include": "#strings" }, { "include": "#bracketed" }]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.double.raw.rust", "begin": "[bc]?r(#*)\"", "end": "\"\\1" },
+        {
+          "name": "string.quoted.double.rust",
+          "begin": "[bc]?\"",
+          "end": "\"",
+          "patterns": [{ "include": "#escapes" }]
+        },
+        {
+          "name": "string.quoted.single.char.rust",
+          "match": "b?'(?:\\\\(?:x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F_]+\\}|.)|[^\\\\'])'"
+        }
+      ]
+    },
+    "escapes": {
+      "name": "constant.character.escape.rust",
+      "match": "\\\\(?:x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F_]+\\}|.)"
+    },
+    "numbers": {
+      "name": "constant.numeric.rust",
+      "match": "\\b(?:0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)(?:[iu](?:8|16|32|64|128|size)|f32|f64)?\\b"
+    },
+    "lifetimes": { "name": "storage.modifier.lifetime.rust", "match": "'[A-Za-z_]\\w*(?!')" },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.rust", "match": "\\b(?:as|async|await|break|continue|else|for|if|in|loop|match|return|while|yield)\\b" },
+        { "name": "keyword.other.rust", "match": "\\b(?:const|crate|dyn|enum|extern|fn|impl|let|mod|move|mut|pub|ref|static|struct|super|trait|type|union|unsafe|use|where)\\b" },
+        { "name": "variable.language.self.rust", "match": "\\b(?:self|Self)\\b" },
+        { "name": "constant.language.boolean.rust", "match": "\\b(?:true|false)\\b" }
+      ]
+    },
+    "macros": { "name": "entity.name.function.macro.rust", "match": "\\b[A-Za-z_]\\w*!(?!=)" },
+    "functions": { "name": "entity.name.function.rust", "match": "\\b[a-z_]\\w*(?=\\s*\\()" },
+    "types": {
+      "patterns": [
+        { "name": "support.type.primitive.rust", "match": "\\b(?:bool|char|str|f32|f64|i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize)\\b" },
+        { "name": "entity.name.type.rust", "match": "\\b(?:[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*|[A-Z])\\b" }
+      ]
+    },
+    "constants": { "name": "constant.other.caps.rust", "match": "\\b[A-Z][A-Z0-9_]+\\b" }
+  }
+}

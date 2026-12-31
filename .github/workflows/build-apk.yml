@@ -1,0 +1,152 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: APK to build
+        type: choice
+        options: [debug, release, both]
+        default: debug
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: '29.0.14206865'
+  ANDROID_PLATFORM: '28'
+  CARGO_NDK_VERSION: '4.1.2'
+  PAGE_SIZE_FLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+
+jobs:
+  rust-analyzer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "ndk;$NDK_VERSION"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+      - name: Build rust-analyzer for Android ARM64
+        working-directory: third_party/rust-analyzer
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          RUSTFLAGS="$PAGE_SIZE_FLAGS" cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" \
+            build --release --locked -p rust-analyzer --bin rust-analyzer
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp target/aarch64-linux-android/release/rust-analyzer "$GITHUB_WORKSPACE/out/librust_analyzer.so"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
+            "$GITHUB_WORKSPACE/out/librust_analyzer.so"
+      - name: Verify Android ARM64 executable
+        run: python3 scripts/verify_elf.py out/librust_analyzer.so --executable
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-analyzer-android-arm64
+          path: out/librust_analyzer.so
+          if-no-files-found: error
+
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "ndk;$NDK_VERSION"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+      - name: Core unit tests (host)
+        working-directory: native
+        run: cargo test -p dncode-core
+      - name: Build libdncode.so
+        working-directory: native
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          RUSTFLAGS="$PAGE_SIZE_FLAGS" cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" \
+            build --release -p dncode-jni
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp target/aarch64-linux-android/release/libdncode.so "$GITHUB_WORKSPACE/out/"
+      - name: Verify Android ARM64 library
+        run: python3 scripts/verify_elf.py out/libdncode.so
+      - name: Dependency license report
+        run: python3 scripts/license_report.py > out/THIRD_PARTY_RUST.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libdncode-android-arm64
+          path: out/libdncode.so
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: license-report
+          path: out/THIRD_PARTY_RUST.txt
+
+  apk:
+    needs: [rust-analyzer, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-analyzer-android-arm64
+          path: app/src/main/jniLibs/arm64-v8a
+      - uses: actions/download-artifact@v8
+        with:
+          name: libdncode-android-arm64
+          path: app/src/main/jniLibs/arm64-v8a
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.1.0'
+
+      - name: Debug APK
+        if: github.event_name != 'workflow_dispatch' || inputs.variant != 'release'
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Release APK
+        if: github.ref_type == 'tag' || inputs.variant == 'release' || inputs.variant == 'both'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DNCODE_KEYSTORE_BASE64 }}
+          DNCODE_KEYSTORE_PASSWORD: ${{ secrets.DNCODE_KEYSTORE_PASSWORD }}
+          DNCODE_KEY_ALIAS: ${{ secrets.DNCODE_KEY_ALIAS }}
+          DNCODE_KEY_PASSWORD: ${{ secrets.DNCODE_KEY_PASSWORD }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$EVENT" = "workflow_dispatch" ]; then
+              echo "::error::Signing secrets are not configured (see GITHUB_ACTIONS.md)"; exit 1
+            fi
+            echo "::warning::Signing secrets are not configured; release APK skipped"; exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dncode.jks"
+          export DNCODE_KEYSTORE_FILE="$RUNNER_TEMP/dncode.jks"
+          gradle --no-daemon :app:assembleRelease
+
+      - name: Verify APK contents
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/*/*.apk)
+          [ ${#apks[@]} -gt 0 ] || { echo "::error::no APK produced"; exit 1; }
+          for apk in "${apks[@]}"; do
+            listing=$(unzip -l "$apk")
+            for lib in librust_analyzer.so libdncode.so; do
+              grep -q "lib/arm64-v8a/$lib" <<< "$listing" || { echo "::error::$lib missing in $apk"; exit 1; }
+            done
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dncode-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

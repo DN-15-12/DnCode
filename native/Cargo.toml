@@ -1,0 +1,15 @@
+[workspace]
+members = ["dncode-core", "dncode-jni"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+# Keep unwinding so the JNI boundary can turn a panic into an error response.
+panic = "unwind"

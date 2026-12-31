@@ -1,0 +1,13 @@
+[package]
+name = "dncode-jni"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "dncode"
+crate-type = ["cdylib"]
+
+[dependencies]
+dncode-core = { path = "../dncode-core" }
+jni = "0.21.1"
