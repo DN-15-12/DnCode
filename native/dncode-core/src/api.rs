@@ -334,6 +334,7 @@ impl Core {
                 if self.jobs.busy() {
                     return Err(Error::new("process.busy", "masih ada perintah cargo yang berjalan"));
                 }
+                toolchain.ensure_linker_executable()?;
                 let args: Vec<&str> =
                     p["args"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
                 let mut command = Command::new(toolchain.bin("cargo"));

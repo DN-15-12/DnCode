@@ -51,6 +51,17 @@ impl Toolchain {
         ["aarch64-linux-android-clang", "clang", "cc"].iter().map(|n| self.bin(n)).find(|p| p.is_file())
     }
 
+    pub fn ensure_linker_executable(&self) -> Result<()> {
+        if let Some(linker) = self.linker() {
+            let mut permissions = fs::metadata(&linker)?.permissions();
+            if permissions.mode() & 0o111 == 0 {
+                permissions.set_mode(permissions.mode() | 0o111);
+                fs::set_permissions(linker, permissions)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn env(&self, paths: &Paths, memory_saver: bool) -> Vec<(String, String)> {
         let text = |p: PathBuf| p.display().to_string();
         let mut env = vec![
@@ -322,5 +333,28 @@ mod tests {
         assert_eq!(relative(Path::new("a/b/c"), 2).unwrap(), Some(PathBuf::from("c")));
         assert!(link_stays_inside(Path::new("bin/cc"), Path::new("clang")));
         assert!(!link_stays_inside(Path::new("bin/cc"), Path::new("../../x")));
+    }
+
+    #[test]
+    fn linker_without_execute_bits_is_repaired() {
+        let root = std::env::temp_dir().join(format!(
+            "dncode-toolchain-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let bin = root.join("bin");
+        let lib = root.join("lib");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&lib).unwrap();
+        let linker = bin.join("aarch64-linux-android-clang");
+        let target = lib.join("clang");
+        fs::write(&target, b"linker").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink("../lib/clang", &linker).unwrap();
+
+        Toolchain { root }.ensure_linker_executable().unwrap();
+
+        assert_eq!(fs::metadata(target).unwrap().permissions().mode() & 0o111, 0o111);
+        fs::remove_dir_all(linker.parent().unwrap().parent().unwrap()).unwrap();
     }
 }
